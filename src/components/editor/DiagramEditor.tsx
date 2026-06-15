@@ -54,14 +54,25 @@ function toFlowNodes(
   }));
 }
 
-function toFlowEdges(edges: DiagramEdge[]): Edge[] {
-  return edges.map((e) => ({
-    id: e.id,
-    source: e.source,
-    target: e.target,
-    type: "flow",
-    data: { flowRate: e.flowRate, label: e.label },
-  }));
+function toFlowEdges(edges: DiagramEdge[], nodes: DiagramNode[]): Edge[] {
+  const nodeById = new Map(nodes.map((n) => [n.id, n]));
+  return edges.map((e) => {
+    const source = nodeById.get(e.source);
+    return {
+      id: e.id,
+      source: e.source,
+      target: e.target,
+      type: "flow",
+      data: {
+        flowRate: e.flowRate,
+        label: e.label,
+        probability: e.probability,
+        condition: e.condition,
+        sourceType: source?.type,
+        gateType: source?.gateType,
+      },
+    };
+  });
 }
 
 function fromFlowNodes(nodes: Node[]): DiagramNode[] {
@@ -78,6 +89,7 @@ function fromFlowNodes(nodes: Node[]): DiagramNode[] {
       capacity: data.capacity,
       outputResourceType: data.outputResourceType,
       conversionRatio: data.conversionRatio,
+      gateType: data.gateType,
       gateWeights: data.gateWeights,
       tradeRate: data.tradeRate,
     };
@@ -86,13 +98,20 @@ function fromFlowNodes(nodes: Node[]): DiagramNode[] {
 
 function fromFlowEdges(edges: Edge[]): DiagramEdge[] {
   return edges.map((e) => {
-    const data = e.data as { flowRate: number; label?: string };
+    const data = e.data as {
+      flowRate: number;
+      label?: string;
+      probability?: number;
+      condition?: string;
+    };
     return {
       id: e.id,
       source: e.source,
       target: e.target,
       flowRate: data?.flowRate ?? 1,
       label: data?.label,
+      probability: data?.probability,
+      condition: data?.condition,
     };
   });
 }
@@ -111,6 +130,7 @@ function createNodeData(type: NodeType, position: { x: number; y: number }): Dia
     ...(type === "pool" ? { initialValue: 0, capacity: 100 } : {}),
     ...(type === "converter" ? { conversionRatio: 1, outputResourceType: "coins" } : {}),
     ...(type === "trader" ? { initialValue: 0, tradeRate: 1 } : {}),
+    ...(type === "gate" ? { gateType: "probability" as const } : {}),
   };
 }
 
@@ -142,7 +162,7 @@ function EditorCanvas({
     toFlowNodes(initialDiagram.nodes),
   );
   const [edges, setEdges, onEdgesChange] = useEdgesState(
-    toFlowEdges(initialDiagram.edges),
+    toFlowEdges(initialDiagram.edges, initialDiagram.nodes),
   );
 
   useEffect(() => {
@@ -169,6 +189,43 @@ function EditorCanvas({
   const diagramNodes = useMemo(() => fromFlowNodes(nodes), [nodes]);
   const diagramEdges = useMemo(() => fromFlowEdges(edges), [edges]);
 
+  const nodeMeta = useMemo(() => {
+    const map = new Map<string, { type: NodeType; gateType?: string }>();
+    for (const n of diagramNodes) {
+      map.set(n.id, { type: n.type, gateType: n.gateType });
+    }
+    return map;
+  }, [diagramNodes]);
+
+  useEffect(() => {
+    setEdges((prev) => {
+      let changed = false;
+      const next = prev.map((e) => {
+        const meta = nodeMeta.get(e.source);
+        const data = e.data as {
+          sourceType?: string;
+          gateType?: string;
+        };
+        if (
+          data?.sourceType === meta?.type &&
+          data?.gateType === meta?.gateType
+        ) {
+          return e;
+        }
+        changed = true;
+        return {
+          ...e,
+          data: {
+            ...(e.data as object),
+            sourceType: meta?.type,
+            gateType: meta?.gateType,
+          },
+        };
+      });
+      return changed ? next : prev;
+    });
+  }, [nodeMeta, setEdges]);
+
   const selectedNode = useMemo(
     () => diagramNodes.find((n) => n.id === selectedNodeId) ?? null,
     [diagramNodes, selectedNodeId],
@@ -177,6 +234,14 @@ function EditorCanvas({
   const selectedEdge = useMemo(
     () => diagramEdges.find((e) => e.id === selectedEdgeId) ?? null,
     [diagramEdges, selectedEdgeId],
+  );
+
+  const selectedEdgeSource = useMemo(
+    () =>
+      selectedEdge
+        ? (diagramNodes.find((n) => n.id === selectedEdge.source) ?? null)
+        : null,
+    [diagramNodes, selectedEdge],
   );
 
   const poolLabels = useMemo(() => {
@@ -207,16 +272,24 @@ function EditorCanvas({
 
   const onConnect = useCallback(
     (connection: Connection) => {
+      const sourceMeta = nodeMeta.get(connection.source!);
+      const isGate = sourceMeta?.type === "gate";
       const newEdge: Edge = {
         id: `edge-${Date.now()}`,
         source: connection.source!,
         target: connection.target!,
         type: "flow",
-        data: { flowRate: 1, label: "1/s" },
+        data: {
+          flowRate: 1,
+          label: isGate ? undefined : "1/s",
+          sourceType: sourceMeta?.type,
+          gateType: sourceMeta?.gateType,
+          ...(isGate ? { probability: undefined, condition: undefined } : {}),
+        },
       };
       setEdges((eds) => addEdge(newEdge, eds));
     },
-    [setEdges],
+    [setEdges, nodeMeta],
   );
 
   const handleAddNode = useCallback(
@@ -483,6 +556,8 @@ function EditorCanvas({
           <PropertiesPanel
             selectedNode={selectedNode}
             selectedEdge={selectedEdge}
+            selectedEdgeSource={selectedEdgeSource}
+            poolLabels={poolLabels}
             onUpdateNode={handleUpdateNode}
             onUpdateEdge={handleUpdateEdge}
             onDeleteNode={handleDeleteNode}

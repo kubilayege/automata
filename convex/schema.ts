@@ -24,6 +24,13 @@ const diagramNodeValidator = v.object({
   capacity: v.optional(v.number()),
   outputResourceType: v.optional(v.string()),
   conversionRatio: v.optional(v.number()),
+  gateType: v.optional(
+    v.union(
+      v.literal("deterministic"),
+      v.literal("probability"),
+      v.literal("condition"),
+    ),
+  ),
   gateWeights: v.optional(v.array(v.number())),
   tradeRate: v.optional(v.number()),
 });
@@ -34,6 +41,8 @@ const diagramEdgeValidator = v.object({
   target: v.string(),
   flowRate: v.number(),
   label: v.optional(v.string()),
+  probability: v.optional(v.number()),
+  condition: v.optional(v.string()),
 });
 
 export default defineSchema({

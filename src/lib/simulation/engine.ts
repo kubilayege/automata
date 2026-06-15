@@ -7,6 +7,7 @@ import type {
   SimulationResult,
   SimulationStep,
 } from "../types";
+import { evaluateCondition } from "./condition";
 
 type NodeState = {
   value: number;
@@ -35,6 +36,38 @@ function initState(diagram: Diagram): Map<string, NodeState> {
 
 function getOutgoing(ctx: SimContext, nodeId: string): DiagramEdge[] {
   return ctx.edges.filter((e) => e.source === nodeId);
+}
+
+function buildConditionVars(ctx: SimContext): Record<string, number> {
+  const vars: Record<string, number> = {};
+  for (const [id, node] of ctx.nodes) {
+    const value = ctx.state.get(id)?.value ?? 0;
+    vars[id.toLowerCase()] = value;
+    if (node.label) vars[node.label.trim().toLowerCase()] = value;
+  }
+  return vars;
+}
+
+function deliverToTarget(
+  ctx: SimContext,
+  edge: DiagramEdge,
+  amount: number,
+  resourceType: string,
+) {
+  const target = ctx.nodes.get(edge.target);
+  if (!target || amount <= 0) return;
+  if (target.type === "pool") {
+    addToPool(ctx, target.id, amount, resourceType);
+  } else if (target.type === "drain") {
+    ctx.events.push({
+      type: "drain",
+      to: target.id,
+      amount,
+      resourceType,
+    });
+  } else if (target.type === "converter" || target.type === "gate") {
+    processNodeInput(ctx, target, amount, resourceType);
+  }
 }
 
 function getIncoming(ctx: SimContext, nodeId: string): DiagramEdge[] {
@@ -150,28 +183,7 @@ function processNodeInput(
       resourceType: outputType,
     });
   } else if (node.type === "gate") {
-    const outgoing = getOutgoing(ctx, node.id);
-    const weights = node.gateWeights ?? outgoing.map(() => 1);
-    const totalWeight = weights.reduce((a, b) => a + b, 0);
-    let roll = Math.random() * totalWeight;
-    for (let i = 0; i < outgoing.length; i++) {
-      roll -= weights[i] ?? 1;
-      if (roll <= 0) {
-        const edge = outgoing[i];
-        const target = ctx.nodes.get(edge.target);
-        if (target?.type === "pool") {
-          addToPool(ctx, target.id, amount * edge.flowRate, resourceType);
-        }
-        ctx.events.push({
-          type: "gate",
-          from: node.id,
-          to: edge.target,
-          amount: amount * edge.flowRate,
-          resourceType,
-        });
-        break;
-      }
-    }
+    processGateOutput(ctx, node, amount, resourceType);
   } else if (node.type === "drain") {
     ctx.events.push({
       type: "drain",
@@ -179,6 +191,103 @@ function processNodeInput(
       amount,
       resourceType,
     });
+  }
+}
+
+function processGateOutput(
+  ctx: SimContext,
+  node: DiagramNode,
+  amount: number,
+  resourceType: string,
+) {
+  const outgoing = getOutgoing(ctx, node.id);
+  if (outgoing.length === 0 || amount <= 0) return;
+  const gateType = node.gateType ?? "probability";
+
+  if (gateType === "deterministic") {
+    const fallback = 100 / outgoing.length;
+    for (const edge of outgoing) {
+      const pct = edge.probability ?? fallback;
+      const portion = amount * (pct / 100);
+      if (portion <= 0) continue;
+      deliverToTarget(ctx, edge, portion, resourceType);
+      ctx.events.push({
+        type: "gate",
+        from: node.id,
+        to: edge.target,
+        amount: portion,
+        resourceType,
+      });
+    }
+    return;
+  }
+
+  if (gateType === "condition") {
+    const vars = buildConditionVars(ctx);
+    for (const edge of outgoing) {
+      const pass = edge.condition
+        ? evaluateCondition(edge.condition, vars)
+        : true;
+      if (!pass) continue;
+      deliverToTarget(ctx, edge, amount, resourceType);
+      ctx.events.push({
+        type: "gate",
+        from: node.id,
+        to: edge.target,
+        amount,
+        resourceType,
+      });
+      return;
+    }
+    return;
+  }
+
+  const weights = outgoing.map((e) =>
+    Math.max(0, e.probability ?? 100 / outgoing.length),
+  );
+  const total = weights.reduce((a, b) => a + b, 0);
+  if (total <= 0) return;
+
+  if (Number.isInteger(amount) && amount <= 100000) {
+    const routed = new Array(outgoing.length).fill(0);
+    for (let unit = 0; unit < amount; unit++) {
+      let roll = Math.random() * total;
+      for (let i = 0; i < outgoing.length; i++) {
+        roll -= weights[i];
+        if (roll <= 0) {
+          routed[i] += 1;
+          break;
+        }
+      }
+    }
+    outgoing.forEach((edge, i) => {
+      if (routed[i] <= 0) return;
+      deliverToTarget(ctx, edge, routed[i], resourceType);
+      ctx.events.push({
+        type: "gate",
+        from: node.id,
+        to: edge.target,
+        amount: routed[i],
+        resourceType,
+      });
+    });
+    return;
+  }
+
+  let roll = Math.random() * total;
+  for (let i = 0; i < outgoing.length; i++) {
+    roll -= weights[i];
+    if (roll <= 0) {
+      deliverToTarget(ctx, outgoing[i], amount, resourceType);
+      ctx.events.push({
+        type: "gate",
+        from: node.id,
+        to: outgoing[i].target,
+        amount,
+        resourceType,
+      });
+      return;
+    }
   }
 }
 

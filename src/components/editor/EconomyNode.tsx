@@ -4,6 +4,7 @@ import { memo } from "react";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
 import { cn } from "@/lib/utils";
 import type { DiagramNode } from "@/lib/types";
+import { GATE_TYPES } from "@/lib/types";
 import { getNodeMeta, nodeStyles } from "./node-styles";
 
 type EconomyNodeData = DiagramNode & {
@@ -19,6 +20,13 @@ export const EconomyNode = memo(function EconomyNode({
   const nodeData = data as EconomyNodeData;
   const meta = getNodeMeta(nodeData.type);
   const styles = nodeStyles[nodeData.type];
+  const gateMeta =
+    nodeData.type === "gate"
+      ? (GATE_TYPES.find((g) => g.type === (nodeData.gateType ?? "probability")) ??
+        null)
+      : null;
+  const icon = gateMeta ? gateMeta.symbol : meta.icon;
+  const subLabel = gateMeta ? `${meta.label} · ${gateMeta.label}` : meta.label;
 
   return (
     <div
@@ -49,14 +57,14 @@ export const EconomyNode = memo(function EconomyNode({
           )}
           style={{ backgroundColor: `${meta.color}18` }}
         >
-          {meta.icon}
+          {icon}
         </span>
         <div className="min-w-0 flex-1 pt-0.5">
           <div className="text-sm font-semibold leading-tight text-white break-words">
             {nodeData.label}
           </div>
           <div className="mt-0.5 text-[10px] font-medium uppercase tracking-wider text-zinc-500">
-            {meta.label}
+            {subLabel}
           </div>
         </div>
       </div>

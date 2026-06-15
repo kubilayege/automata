@@ -1,7 +1,7 @@
 "use client";
 
-import type { DiagramEdge, DiagramNode } from "@/lib/types";
-import { DEFAULT_RESOURCES } from "@/lib/types";
+import type { DiagramEdge, DiagramNode, GateType } from "@/lib/types";
+import { DEFAULT_RESOURCES, GATE_TYPES } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -11,6 +11,8 @@ import { Trash2 } from "lucide-react";
 type PropertiesPanelProps = {
   selectedNode: DiagramNode | null;
   selectedEdge: DiagramEdge | null;
+  selectedEdgeSource?: DiagramNode | null;
+  poolLabels?: Record<string, string>;
   onUpdateNode: (id: string, updates: Partial<DiagramNode>) => void;
   onUpdateEdge: (id: string, updates: Partial<DiagramEdge>) => void;
   onDeleteNode: (id: string) => void;
@@ -20,6 +22,8 @@ type PropertiesPanelProps = {
 export function PropertiesPanel({
   selectedNode,
   selectedEdge,
+  selectedEdgeSource,
+  poolLabels,
   onUpdateNode,
   onUpdateEdge,
   onDeleteNode,
@@ -37,10 +41,16 @@ export function PropertiesPanel({
   }
 
   if (selectedEdge) {
+    const gateType = selectedEdgeSource?.type === "gate"
+      ? (selectedEdgeSource.gateType ?? "probability")
+      : null;
+
     return (
       <div className="flex flex-col gap-4 p-4">
         <div className="flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-white">Connection</h3>
+          <h3 className="text-sm font-semibold text-white">
+            {gateType ? "Gate Connection" : "Connection"}
+          </h3>
           <Button
             variant="ghost"
             size="icon"
@@ -51,32 +61,134 @@ export function PropertiesPanel({
           </Button>
         </div>
 
-        <div className="space-y-3">
-          <div>
-            <Label>Flow Rate</Label>
-            <Input
-              type="number"
-              min={0}
-              step={0.1}
-              value={selectedEdge.flowRate}
-              onChange={(e) =>
-                onUpdateEdge(selectedEdge.id, {
-                  flowRate: parseFloat(e.target.value) || 0,
-                  label: `${e.target.value}/s`,
-                })
-              }
-            />
+        {gateType === "probability" && (
+          <div className="space-y-3">
+            <div>
+              <Label>Chance Weight</Label>
+              <Input
+                type="number"
+                min={0}
+                step={1}
+                value={selectedEdge.probability ?? ""}
+                placeholder="equal share"
+                onChange={(e) =>
+                  onUpdateEdge(selectedEdge.id, {
+                    probability: e.target.value
+                      ? parseFloat(e.target.value)
+                      : undefined,
+                    label: e.target.value ? `${e.target.value}` : undefined,
+                  })
+                }
+              />
+              <p className="mt-1 text-[11px] leading-snug text-zinc-500">
+                Relative weight across all outgoing connections. Higher means
+                more likely.
+              </p>
+            </div>
           </div>
-          <div>
-            <Label>Label</Label>
-            <Input
-              value={selectedEdge.label ?? ""}
-              onChange={(e) =>
-                onUpdateEdge(selectedEdge.id, { label: e.target.value })
-              }
-            />
+        )}
+
+        {gateType === "deterministic" && (
+          <div className="space-y-3">
+            <div>
+              <Label>Percentage</Label>
+              <div className="flex items-center gap-2">
+                <Input
+                  type="number"
+                  min={0}
+                  max={100}
+                  step={1}
+                  value={selectedEdge.probability ?? ""}
+                  placeholder="equal share"
+                  onChange={(e) =>
+                    onUpdateEdge(selectedEdge.id, {
+                      probability: e.target.value
+                        ? parseFloat(e.target.value)
+                        : undefined,
+                      label: e.target.value ? `${e.target.value}%` : undefined,
+                    })
+                  }
+                />
+                <span className="text-sm text-zinc-500">%</span>
+              </div>
+              <p className="mt-1 text-[11px] leading-snug text-zinc-500">
+                Fixed share of every incoming batch routed down this connection.
+              </p>
+            </div>
           </div>
-        </div>
+        )}
+
+        {gateType === "condition" && (
+          <div className="space-y-3">
+            <div>
+              <Label>Condition</Label>
+              <Input
+                value={selectedEdge.condition ?? ""}
+                placeholder="e.g. [Treasury] > 10"
+                onChange={(e) =>
+                  onUpdateEdge(selectedEdge.id, {
+                    condition: e.target.value || undefined,
+                    label: e.target.value || undefined,
+                  })
+                }
+              />
+              <p className="mt-1 text-[11px] leading-snug text-zinc-500">
+                Resources flow through the first matching connection. Empty
+                means always true.
+              </p>
+              {poolLabels && Object.keys(poolLabels).length > 0 && (
+                <div className="mt-2 rounded-md bg-zinc-800/60 p-2">
+                  <p className="text-[10px] font-semibold uppercase tracking-wide text-zinc-500">
+                    Available references
+                  </p>
+                  <div className="mt-1 flex flex-wrap gap-1">
+                    {Object.values(poolLabels).map((label) => (
+                      <code
+                        key={label}
+                        className="rounded bg-zinc-900 px-1.5 py-0.5 text-[10px] text-amber-300"
+                      >
+                        [{label}]
+                      </code>
+                    ))}
+                  </div>
+                  <p className="mt-1.5 text-[10px] leading-snug text-zinc-600">
+                    Operators: {">"} {"<"} {">="} {"<="} == != {"&&"} {"||"} + -
+                    * /
+                  </p>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {!gateType && (
+          <div className="space-y-3">
+            <div>
+              <Label>Flow Rate</Label>
+              <Input
+                type="number"
+                min={0}
+                step={0.1}
+                value={selectedEdge.flowRate}
+                onChange={(e) =>
+                  onUpdateEdge(selectedEdge.id, {
+                    flowRate: parseFloat(e.target.value) || 0,
+                    label: `${e.target.value}/s`,
+                  })
+                }
+              />
+            </div>
+            <div>
+              <Label>Label</Label>
+              <Input
+                value={selectedEdge.label ?? ""}
+                onChange={(e) =>
+                  onUpdateEdge(selectedEdge.id, { label: e.target.value })
+                }
+              />
+            </div>
+          </div>
+        )}
       </div>
     );
   }
@@ -142,6 +254,31 @@ export function PropertiesPanel({
             <option value="once">Once</option>
           </Select>
         </div>
+
+        {selectedNode.type === "gate" && (
+          <div>
+            <Label>Gate Logic</Label>
+            <Select
+              value={selectedNode.gateType ?? "probability"}
+              onChange={(e) =>
+                onUpdateNode(selectedNode.id, {
+                  gateType: e.target.value as GateType,
+                })
+              }
+            >
+              {GATE_TYPES.map((g) => (
+                <option key={g.type} value={g.type}>
+                  {g.label}
+                </option>
+              ))}
+            </Select>
+            <p className="mt-1 text-[11px] leading-snug text-zinc-500">
+              {GATE_TYPES.find(
+                (g) => g.type === (selectedNode.gateType ?? "probability"),
+              )?.description}
+            </p>
+          </div>
+        )}
 
         {(selectedNode.type === "pool" || selectedNode.type === "trader") && (
           <>

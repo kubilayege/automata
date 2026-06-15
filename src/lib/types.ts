@@ -8,6 +8,8 @@ export type NodeType =
 
 export type ActivationMode = "automatic" | "passive" | "interactive" | "once";
 
+export type GateType = "deterministic" | "probability" | "condition";
+
 export type ResourceType = string;
 
 export type DiagramNode = {
@@ -21,6 +23,7 @@ export type DiagramNode = {
   capacity?: number;
   outputResourceType?: ResourceType;
   conversionRatio?: number;
+  gateType?: GateType;
   gateWeights?: number[];
   tradeRate?: number;
 };
@@ -31,6 +34,8 @@ export type DiagramEdge = {
   target: string;
   flowRate: number;
   label?: string;
+  probability?: number;
+  condition?: string;
 };
 
 export type Diagram = {
@@ -98,7 +103,7 @@ export const NODE_TYPES: NodeTypeMeta[] = [
   {
     type: "gate",
     label: "Gate",
-    description: "Distributes resources probabilistically",
+    description: "Routes resources by chance, ratio, or condition",
     color: "#f59e0b",
     icon: "⬡",
   },
@@ -108,6 +113,37 @@ export const NODE_TYPES: NodeTypeMeta[] = [
     description: "Exchanges resources between pools",
     color: "#06b6d4",
     icon: "⇄",
+  },
+];
+
+export type GateTypeMeta = {
+  type: GateType;
+  label: string;
+  description: string;
+  symbol: string;
+};
+
+export const GATE_TYPES: GateTypeMeta[] = [
+  {
+    type: "probability",
+    label: "Probability",
+    description:
+      "Each connection has a chance/weight. Resources are routed randomly.",
+    symbol: "%?",
+  },
+  {
+    type: "deterministic",
+    label: "Deterministic",
+    description:
+      "Each connection takes a fixed percentage of the incoming flow.",
+    symbol: "%",
+  },
+  {
+    type: "condition",
+    label: "Condition",
+    description:
+      "Each connection has an expression. Resources flow when it is true.",
+    symbol: "ƒ",
   },
 ];
 
