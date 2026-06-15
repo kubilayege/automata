@@ -4,6 +4,7 @@ import { useParams } from "next/navigation";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import { isConvexConfigured } from "@/components/providers/ConvexClientProvider";
+import { useConvexForProject, isLocalProjectId } from "@/lib/project-id";
 import { DiagramEditor } from "@/components/editor/DiagramEditor";
 import type { Diagram } from "@/lib/types";
 import type { Id } from "../../../convex/_generated/dataModel";
@@ -22,9 +23,7 @@ type LocalProject = {
 };
 
 function ConvexEditor({ projectId }: { projectId: string }) {
-  const project = useQuery(api.projects.get, {
-    id: projectId as Id<"projects">,
-  });
+  const project = useQuery(api.projects.get, { id: projectId as Id<"projects"> });
   const diagram = useQuery(api.diagrams.getByProject, {
     projectId: projectId as Id<"projects">,
   });
@@ -57,6 +56,7 @@ function ConvexEditor({ projectId }: { projectId: string }) {
 function LocalEditor({ projectId }: { projectId: string }) {
   const [project, setProject] = useState<LocalProject | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const convexActive = isConvexConfigured();
 
   useEffect(() => {
     try {
@@ -86,29 +86,40 @@ function LocalEditor({ projectId }: { projectId: string }) {
   if (!loaded || !project) return <LoadingState />;
 
   return (
-    <DiagramEditor
-      projectId={projectId}
-      projectName={project.name}
-      initialDiagram={project.diagram}
-      onSave={async (d) => {
-        const projects: LocalProject[] = JSON.parse(
-          localStorage.getItem(LOCAL_KEY) ?? "[]",
-        );
-        const idx = projects.findIndex((p) => p._id === projectId);
-        const updated = {
-          ...project,
-          diagram: d,
-          updatedAt: Date.now(),
-        };
-        if (idx >= 0) {
-          projects[idx] = updated;
-        } else {
-          projects.push(updated);
-        }
-        localStorage.setItem(LOCAL_KEY, JSON.stringify(projects));
-        setProject(updated);
-      }}
-    />
+    <>
+      {convexActive && isLocalProjectId(projectId) && (
+        <div className="border-b border-amber-500/20 bg-amber-500/10 px-4 py-2 text-center text-xs text-amber-300">
+          This is a local-only project.{" "}
+          <Link href="/" className="underline hover:text-amber-200">
+            Create a new project
+          </Link>{" "}
+          to save to the cloud.
+        </div>
+      )}
+      <DiagramEditor
+        projectId={projectId}
+        projectName={project.name}
+        initialDiagram={project.diagram}
+        onSave={async (d) => {
+          const projects: LocalProject[] = JSON.parse(
+            localStorage.getItem(LOCAL_KEY) ?? "[]",
+          );
+          const idx = projects.findIndex((p) => p._id === projectId);
+          const updated = {
+            ...project,
+            diagram: d,
+            updatedAt: Date.now(),
+          };
+          if (idx >= 0) {
+            projects[idx] = updated;
+          } else {
+            projects.push(updated);
+          }
+          localStorage.setItem(LOCAL_KEY, JSON.stringify(projects));
+          setProject(updated);
+        }}
+      />
+    </>
   );
 }
 
@@ -139,7 +150,7 @@ export function EditorPage() {
   const params = useParams();
   const projectId = params.id as string;
 
-  if (isConvexConfigured()) {
+  if (isConvexConfigured() && useConvexForProject(projectId)) {
     return <ConvexEditor projectId={projectId} />;
   }
   return <LocalEditor projectId={projectId} />;

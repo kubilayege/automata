@@ -56,16 +56,21 @@ npm run dev
 ## Deploy to Vercel
 
 1. Push to GitHub and import in [Vercel](https://vercel.com)
-2. Deploy — works immediately in localStorage mode (no env vars required)
+2. Deploy Convex to production: `npx convex deploy -y`
+3. Create a production deploy key: `npx convex deployment token create vercel-prod --prod`
+4. In Vercel → Settings → Environment Variables (Production), add:
+   - `CONVEX_DEPLOY_KEY` — the deploy key from step 3
+   - `NEXT_PUBLIC_CONVEX_URL` — your production Convex URL (e.g. `https://flippant-loris-864.eu-west-1.convex.cloud`)
+5. Redeploy — builds run `convex deploy` and bake in the prod URL automatically
 
-### Enable Convex on Vercel (optional)
+### Dev vs Prod
 
-1. Run `npx convex dev` locally and create a Convex project
-2. In the [Convex dashboard](https://dashboard.convex.dev) → Settings → Deploy Keys, create a **Production Deploy Key**
-3. In Vercel → Project → Settings → Environment Variables, add:
-   - `CONVEX_DEPLOY_KEY` — the production deploy key from Convex
-   - `NEXT_PUBLIC_CONVEX_URL` — your production Convex URL (e.g. `https://your-deployment.convex.cloud`)
-4. Redeploy — the build will run `convex deploy` automatically when the key is present
+| Environment | Convex deployment | How |
+|-------------|-------------------|-----|
+| Local dev | `sincere-barracuda-36` (dev) | `npx convex dev` writes `.env.local` |
+| Vercel production | `flippant-loris-864` (prod) | Env vars above |
+
+Local development and production use **separate databases**. Create projects on each independently.
 
 ## Tech Stack
 

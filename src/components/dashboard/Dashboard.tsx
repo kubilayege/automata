@@ -148,9 +148,13 @@ function DashboardShell({
               </p>
             </div>
           </div>
-          {localMode && (
+          {localMode ? (
             <span className="text-xs text-amber-500 bg-amber-500/10 px-3 py-1 rounded-full border border-amber-500/20">
               Local mode — connect Convex for cloud sync
+            </span>
+          ) : (
+            <span className="text-xs text-emerald-400 bg-emerald-500/10 px-3 py-1 rounded-full border border-emerald-500/20">
+              Cloud sync enabled
             </span>
           )}
         </div>
