@@ -55,12 +55,17 @@ npm run dev
 
 ## Deploy to Vercel
 
-1. Push to GitHub
-2. Import the repo in [Vercel](https://vercel.com)
-3. Add environment variable: `NEXT_PUBLIC_CONVEX_URL` (from your Convex dashboard)
-4. Deploy — Vercel will run `npx convex deploy` as part of the build
+1. Push to GitHub and import in [Vercel](https://vercel.com)
+2. Deploy — works immediately in localStorage mode (no env vars required)
 
-For production Convex deployment, also set `CONVEX_DEPLOY_KEY` in Vercel environment variables.
+### Enable Convex on Vercel (optional)
+
+1. Run `npx convex dev` locally and create a Convex project
+2. In the [Convex dashboard](https://dashboard.convex.dev) → Settings → Deploy Keys, create a **Production Deploy Key**
+3. In Vercel → Project → Settings → Environment Variables, add:
+   - `CONVEX_DEPLOY_KEY` — the production deploy key from Convex
+   - `NEXT_PUBLIC_CONVEX_URL` — your production Convex URL (e.g. `https://your-deployment.convex.cloud`)
+4. Redeploy — the build will run `convex deploy` automatically when the key is present
 
 ## Tech Stack
 
