@@ -1,15 +1,17 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import { isConvexConfigured } from "@/components/providers/ConvexClientProvider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Plus, Trash2, Workflow, Clock } from "lucide-react";
+import { Plus, Trash2, Workflow, Clock, Zap, ArrowRight } from "lucide-react";
 import Link from "next/link";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { createDefaultDiagram } from "@/lib/simulation/engine";
+import { decodeDiagram } from "@/lib/share";
 import type { Diagram } from "@/lib/types";
 
 type LocalProject = {
@@ -161,6 +163,16 @@ function DashboardShell({
       </header>
 
       <main className="max-w-5xl mx-auto px-6 py-8">
+        <ToolHero />
+
+        <div className="flex items-center gap-2 mb-3 mt-10">
+          <h2 className="text-sm font-semibold uppercase tracking-wider text-zinc-500">
+            Saved projects
+          </h2>
+          <span className="text-[11px] text-zinc-600">
+            (optional — for work you want to keep across devices)
+          </span>
+        </div>
         <div className="flex items-center gap-3 mb-8">
           <Input
             placeholder="New project name..."
@@ -234,6 +246,82 @@ function DashboardShell({
           </div>
         )}
       </main>
+    </div>
+  );
+}
+
+function ToolHero() {
+  const router = useRouter();
+  const [code, setCode] = useState("");
+  const [error, setError] = useState(false);
+
+  const handleOpen = () => {
+    const decoded = decodeDiagram(code);
+    if (!decoded) {
+      setError(true);
+      return;
+    }
+    // The /s page reads the diagram straight from the URL hash.
+    const hashIndex = code.lastIndexOf("#");
+    const raw = hashIndex >= 0 ? code.slice(hashIndex + 1) : code;
+    const match = raw.match(/(?:^|[?&])d=([^&]+)/);
+    const payload = match ? match[1] : raw;
+    router.push(`/s#d=${payload}`);
+  };
+
+  return (
+    <div className="rounded-2xl border border-indigo-500/20 bg-gradient-to-br from-indigo-500/10 to-transparent p-6">
+      <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="max-w-md">
+          <div className="mb-1.5 flex items-center gap-2">
+            <Zap className="h-5 w-5 text-indigo-400" />
+            <h2 className="text-lg font-semibold text-white">
+              Open the editor
+            </h2>
+          </div>
+          <p className="text-sm leading-relaxed text-zinc-400">
+            No sign-up needed. Your diagram is saved in this browser and lives
+            inside a shareable link — paste it anywhere to hand off an exact
+            copy.
+          </p>
+        </div>
+        <Link href="/s" className="shrink-0">
+          <Button size="lg" className="w-full sm:w-auto">
+            New diagram
+            <ArrowRight className="h-4 w-4" />
+          </Button>
+        </Link>
+      </div>
+
+      <div className="mt-5 border-t border-indigo-500/15 pt-4">
+        <label className="mb-1.5 block text-xs font-medium text-zinc-400">
+          Open from a shared code or link
+        </label>
+        <div className="flex items-center gap-2">
+          <Input
+            placeholder="Paste a share link or code…"
+            value={code}
+            onChange={(e) => {
+              setCode(e.target.value);
+              setError(false);
+            }}
+            onKeyDown={(e) => e.key === "Enter" && code.trim() && handleOpen()}
+            className="font-mono text-xs"
+          />
+          <Button
+            variant="secondary"
+            onClick={handleOpen}
+            disabled={!code.trim()}
+          >
+            Open
+          </Button>
+        </div>
+        {error && (
+          <p className="mt-1.5 text-xs text-red-400">
+            That doesn&apos;t look like a valid Automata code.
+          </p>
+        )}
+      </div>
     </div>
   );
 }

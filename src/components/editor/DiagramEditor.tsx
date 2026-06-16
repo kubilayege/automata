@@ -10,6 +10,7 @@ import {
   useNodesState,
   useEdgesState,
   useReactFlow,
+  useStore,
   ReactFlowProvider,
   type Connection,
   type Node,
@@ -21,11 +22,13 @@ import "@xyflow/react/dist/style.css";
 
 import type { Diagram, DiagramEdge, DiagramNode, NodeType, SimulationResult } from "@/lib/types";
 import { runSimulation } from "@/lib/simulation/engine";
+import { computeAlignment, type NodeBox } from "@/lib/alignment";
 import { economyNodeTypes } from "./EconomyNode";
 import { economyEdgeTypes } from "./FlowEdge";
 import { NodePalette } from "./NodePalette";
 import { PropertiesPanel } from "./PropertiesPanel";
 import { SimulationPanel } from "./SimulationPanel";
+import { ShareMenu } from "./ShareMenu";
 import { Button } from "@/components/ui/button";
 import { Save, ArrowLeft } from "lucide-react";
 import Link from "next/link";
@@ -35,7 +38,59 @@ type DiagramEditorProps = {
   projectName: string;
   initialDiagram: Diagram;
   onSave: (diagram: Diagram) => Promise<void>;
+  /** Optional banner/controls rendered at the left of the toolbar. */
+  backHref?: string;
 };
+
+// Default node footprint when React Flow hasn't measured a node yet.
+const NODE_W = 168;
+const NODE_H = 92;
+
+function AlignmentGuides({
+  guidesX,
+  guidesY,
+}: {
+  guidesX: number[];
+  guidesY: number[];
+}) {
+  const transform = useStore((s) => s.transform);
+  if (guidesX.length === 0 && guidesY.length === 0) return null;
+  const [tx, ty, zoom] = transform;
+  return (
+    <svg className="pointer-events-none absolute inset-0 z-20 h-full w-full">
+      {guidesX.map((gx, i) => {
+        const sx = gx * zoom + tx;
+        return (
+          <line
+            key={`x${i}`}
+            x1={sx}
+            y1={0}
+            x2={sx}
+            y2="100%"
+            stroke="#6366f1"
+            strokeWidth={1}
+            strokeDasharray="4 3"
+          />
+        );
+      })}
+      {guidesY.map((gy, i) => {
+        const sy = gy * zoom + ty;
+        return (
+          <line
+            key={`y${i}`}
+            x1={0}
+            y1={sy}
+            x2="100%"
+            y2={sy}
+            stroke="#6366f1"
+            strokeWidth={1}
+            strokeDasharray="4 3"
+          />
+        );
+      })}
+    </svg>
+  );
+}
 
 function toFlowNodes(
   nodes: DiagramNode[],
@@ -139,6 +194,7 @@ function EditorCanvas({
   projectName,
   initialDiagram,
   onSave,
+  backHref = "/",
 }: DiagramEditorProps) {
   const { screenToFlowPosition, fitView } = useReactFlow();
   const isDraggingRef = useRef(false);
@@ -148,7 +204,12 @@ function EditorCanvas({
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [autoSaved, setAutoSaved] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
+  const [guides, setGuides] = useState<{ x: number[]; y: number[] }>({
+    x: [],
+    y: [],
+  });
 
   const [simResult, setSimResult] = useState<SimulationResult | null>(null);
   const [currentStep, setCurrentStep] = useState(0);
@@ -351,6 +412,61 @@ function EditorCanvas({
     [setEdges],
   );
 
+  const handleDuplicateNode = useCallback(
+    (id: string) => {
+      const source = nodes.find((n) => n.id === id);
+      if (!source) return;
+      const data = source.data as DiagramNode;
+      const newId = `${data.type}-${Date.now()}`;
+      const clone: Node = {
+        id: newId,
+        type: "economy",
+        position: { x: source.position.x + 32, y: source.position.y + 32 },
+        data: { ...data, id: newId, label: `${data.label} copy` },
+      };
+      setNodes((prev) => [...prev, clone]);
+      setSelectedNodeId(newId);
+      setSelectedEdgeId(null);
+    },
+    [nodes, setNodes],
+  );
+
+  // Keyboard ergonomics: Delete removes the selection, Cmd/Ctrl+D duplicates.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const typing =
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable);
+      if (typing) return;
+
+      if (e.key === "Delete" || e.key === "Backspace") {
+        if (selectedNodeId) {
+          e.preventDefault();
+          handleDeleteNode(selectedNodeId);
+        } else if (selectedEdgeId) {
+          e.preventDefault();
+          handleDeleteEdge(selectedEdgeId);
+        }
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "d") {
+        if (selectedNodeId) {
+          e.preventDefault();
+          handleDuplicateNode(selectedNodeId);
+        }
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [
+    selectedNodeId,
+    selectedEdgeId,
+    handleDeleteNode,
+    handleDeleteEdge,
+    handleDuplicateNode,
+  ]);
+
   const handleSave = async () => {
     setSaving(true);
     await onSave({ nodes: diagramNodes, edges: diagramEdges });
@@ -358,6 +474,87 @@ function EditorCanvas({
     setSaved(true);
     setTimeout(() => setSaved(false), 2000);
   };
+
+  const getDiagram = useCallback(
+    (): Diagram => ({ nodes: diagramNodes, edges: diagramEdges }),
+    [diagramNodes, diagramEdges],
+  );
+
+  const loadDiagram = useCallback(
+    (d: Diagram) => {
+      setIsRunning(false);
+      if (intervalRef.current) clearInterval(intervalRef.current);
+      setSimResult(null);
+      setCurrentStep(0);
+      setSelectedNodeId(null);
+      setSelectedEdgeId(null);
+      setNodes(toFlowNodes(d.nodes));
+      setEdges(toFlowEdges(d.edges, d.nodes));
+      requestAnimationFrame(() => fitView({ padding: 0.2, duration: 300 }));
+    },
+    [setNodes, setEdges, fitView],
+  );
+
+  // Debounced autosave so work is never lost — the manual Save button is just a backup.
+  const skipFirstSave = useRef(true);
+  useEffect(() => {
+    if (skipFirstSave.current) {
+      skipFirstSave.current = false;
+      return;
+    }
+    const handle = setTimeout(() => {
+      onSave({ nodes: diagramNodes, edges: diagramEdges })
+        .then(() => {
+          setAutoSaved(true);
+          setTimeout(() => setAutoSaved(false), 1200);
+        })
+        .catch(() => {});
+    }, 800);
+    return () => clearTimeout(handle);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [diagramNodes, diagramEdges]);
+
+  // Alignment guides: snap the dragged node to other nodes' edges/centers.
+  const handleNodeDrag = useCallback(
+    (_: unknown, dragged: Node) => {
+      const draggedBox: NodeBox = {
+        id: dragged.id,
+        x: dragged.position.x,
+        y: dragged.position.y,
+        w: dragged.measured?.width ?? NODE_W,
+        h: dragged.measured?.height ?? NODE_H,
+      };
+      const others: NodeBox[] = nodes
+        .filter((n) => n.id !== dragged.id)
+        .map((n) => ({
+          id: n.id,
+          x: n.position.x,
+          y: n.position.y,
+          w: n.measured?.width ?? NODE_W,
+          h: n.measured?.height ?? NODE_H,
+        }));
+
+      const result = computeAlignment(draggedBox, others, 6);
+      setGuides({ x: result.guidesX, y: result.guidesY });
+
+      if (result.x !== null || result.y !== null) {
+        setNodes((prev) =>
+          prev.map((n) =>
+            n.id === dragged.id
+              ? {
+                  ...n,
+                  position: {
+                    x: result.x ?? n.position.x,
+                    y: result.y ?? n.position.y,
+                  },
+                }
+              : n,
+          ),
+        );
+      }
+    },
+    [nodes, setNodes],
+  );
 
   const runFullSimulation = useCallback(() => {
     const result = runSimulation(
@@ -440,41 +637,51 @@ function EditorCanvas({
   }, []);
 
   return (
-    <div className="flex h-screen bg-zinc-950">
-      <aside className="flex w-64 shrink-0 flex-col border-r border-zinc-800 bg-zinc-900/50">
-        <div className="border-b border-zinc-800 p-3">
-          <Link
-            href="/"
-            className="flex items-center gap-2 text-sm text-zinc-400 transition-colors hover:text-white"
+    <div className="flex h-screen flex-col bg-zinc-950">
+      <header className="flex shrink-0 items-center gap-3 border-b border-zinc-800 bg-zinc-900/40 px-4 py-2.5">
+        <Link
+          href={backHref}
+          className="flex shrink-0 items-center gap-1.5 text-sm text-zinc-400 transition-colors hover:text-white"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          <span className="hidden sm:inline">
+            {backHref === "/" ? "Projects" : "Home"}
+          </span>
+        </Link>
+        <div className="mx-1 h-5 w-px shrink-0 bg-zinc-800" />
+        <h1 className="min-w-0 truncate text-base font-semibold text-white">
+          {projectName}
+        </h1>
+        <span className="hidden shrink-0 font-mono text-xs text-zinc-600 lg:inline">
+          {projectId}
+        </span>
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          {saved ? (
+            <span className="text-xs text-emerald-400">Saved</span>
+          ) : (
+            autoSaved && <span className="text-xs text-zinc-500">Auto-saved</span>
+          )}
+          <ShareMenu getDiagram={getDiagram} onLoad={loadDiagram} />
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={handleSave}
+            disabled={saving}
           >
-            <ArrowLeft className="h-4 w-4" />
-            Projects
-          </Link>
-        </div>
-        <NodePalette onAddNode={handleAddNode} />
-      </aside>
-
-      <main className="flex min-w-0 flex-1 flex-col">
-        <header className="flex items-center gap-4 border-b border-zinc-800 bg-zinc-900/30 px-4 py-3">
-          <h1 className="truncate text-lg font-semibold text-white">
-            {projectName}
-          </h1>
-          <span className="font-mono text-xs text-zinc-600">{projectId}</span>
-          <div className="ml-auto flex items-center gap-2">
-            {saved && <span className="text-xs text-emerald-400">Saved</span>}
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={handleSave}
-              disabled={saving}
-            >
-              <Save className="h-4 w-4" />
+            <Save className="h-4 w-4" />
+            <span className="hidden sm:inline">
               {saving ? "Saving..." : "Save"}
-            </Button>
-          </div>
-        </header>
+            </span>
+          </Button>
+        </div>
+      </header>
 
-        <div className="relative flex-1">
+      <div className="flex min-h-0 flex-1">
+        <aside className="hidden w-60 shrink-0 flex-col overflow-y-auto border-r border-zinc-800 bg-zinc-900/50 sm:flex">
+          <NodePalette onAddNode={handleAddNode} />
+        </aside>
+
+        <main className="relative flex min-w-0 flex-1 flex-col">
           <ReactFlow
             nodes={nodes}
             edges={edges}
@@ -484,8 +691,10 @@ function EditorCanvas({
             onNodeDragStart={() => {
               isDraggingRef.current = true;
             }}
+            onNodeDrag={handleNodeDrag}
             onNodeDragStop={() => {
               isDraggingRef.current = false;
+              setGuides({ x: [], y: [] });
             }}
             onNodeClick={(_, node) => {
               setSelectedNodeId(node.id);
@@ -504,6 +713,7 @@ function EditorCanvas({
             onDrop={onDrop}
             nodeTypes={economyNodeTypes}
             edgeTypes={economyEdgeTypes}
+            deleteKeyCode={null}
             snapToGrid
             snapGrid={[16, 16]}
             panOnDrag={[1, 2]}
@@ -545,40 +755,41 @@ function EditorCanvas({
               </Panel>
             )}
             <Panel position="bottom-left" className="px-2 text-[10px] text-zinc-600">
-              Drag elements from sidebar · Connect handles · Middle-click to pan
+              Drag from sidebar · Connect handles · ⌫ delete · ⌘D duplicate · Middle-click to pan
             </Panel>
           </ReactFlow>
-        </div>
-      </main>
+          <AlignmentGuides guidesX={guides.x} guidesY={guides.y} />
+        </main>
 
-      <aside className="flex w-72 shrink-0 flex-col border-l border-zinc-800 bg-zinc-900/50">
-        <div className="flex-1 overflow-hidden border-b border-zinc-800">
-          <PropertiesPanel
-            selectedNode={selectedNode}
-            selectedEdge={selectedEdge}
-            selectedEdgeSource={selectedEdgeSource}
-            poolLabels={poolLabels}
-            onUpdateNode={handleUpdateNode}
-            onUpdateEdge={handleUpdateEdge}
-            onDeleteNode={handleDeleteNode}
-            onDeleteEdge={handleDeleteEdge}
-          />
-        </div>
-        <div className="h-80 overflow-hidden">
-          <SimulationPanel
-            isRunning={isRunning}
-            currentStep={currentStep}
-            totalSteps={totalSteps}
-            result={simResult}
-            onPlay={handlePlay}
-            onPause={handlePause}
-            onReset={handleReset}
-            onStep={handleStep}
-            onSetTotalSteps={setTotalSteps}
-            poolLabels={poolLabels}
-          />
-        </div>
-      </aside>
+        <aside className="flex w-72 shrink-0 flex-col border-l border-zinc-800 bg-zinc-900/50 lg:w-80">
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden border-b border-zinc-800">
+            <PropertiesPanel
+              selectedNode={selectedNode}
+              selectedEdge={selectedEdge}
+              selectedEdgeSource={selectedEdgeSource}
+              poolLabels={poolLabels}
+              onUpdateNode={handleUpdateNode}
+              onUpdateEdge={handleUpdateEdge}
+              onDeleteNode={handleDeleteNode}
+              onDeleteEdge={handleDeleteEdge}
+            />
+          </div>
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            <SimulationPanel
+              isRunning={isRunning}
+              currentStep={currentStep}
+              totalSteps={totalSteps}
+              result={simResult}
+              onPlay={handlePlay}
+              onPause={handlePause}
+              onReset={handleReset}
+              onStep={handleStep}
+              onSetTotalSteps={setTotalSteps}
+              poolLabels={poolLabels}
+            />
+          </div>
+        </aside>
+      </div>
     </div>
   );
 }
