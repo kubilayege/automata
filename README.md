@@ -7,6 +7,9 @@ A Machinations-inspired game economy designer. Build visual diagrams of resource
 - **Visual diagram editor** — drag-and-drop canvas with Sources, Pools, Drains, Converters, Gates, and Traders
 - **Resource flow connections** — labeled edges with configurable flow rates
 - **Step-based simulation** — play, pause, step-through, and inspect pool values over time
+- **Simulation charts** — a dockable bottom panel that tracks pool/trader values as the simulation plays, with a scrubbable timeline and CSV/PNG export
+- **Tracked Nodes** — pick which nodes to chart and see live Mean / Median / Min / Max stats and the value at the current step
+- **Saved runs** — snapshot a run and reload it later for comparison (stored in Convex, or localStorage offline)
 - **Properties panel** — edit node labels, resource types, activation modes, capacities, and conversion ratios
 - **Cloud persistence** — projects and diagrams stored in Convex
 - **Local fallback** — works offline with localStorage when Convex isn't configured

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { DiagramEditor } from "./DiagramEditor";
 import { createDefaultDiagram } from "@/lib/simulation/engine";
 import { decodeDiagram, encodeDiagram } from "@/lib/share";
+import { useLocalSimulationRuns } from "@/lib/simulation-runs";
 import type { Diagram } from "@/lib/types";
 
 const CACHE_KEY = "automata-sandbox";
@@ -56,6 +57,7 @@ export function SandboxEditor() {
 
 function SandboxEditorInner({ initial }: { initial: Diagram }) {
   const lastCode = useRef<string>("");
+  const { runs, saveRun, deleteRun } = useLocalSimulationRuns("sandbox");
 
   const handleSave = async (d: Diagram) => {
     try {
@@ -79,6 +81,9 @@ function SandboxEditorInner({ initial }: { initial: Diagram }) {
       initialDiagram={initial}
       onSave={handleSave}
       backHref="/"
+      savedRuns={runs}
+      onSaveRun={saveRun}
+      onDeleteRun={deleteRun}
     />
   );
 }

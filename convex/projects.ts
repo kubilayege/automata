@@ -111,6 +111,13 @@ export const remove = mutation({
     for (const diagram of diagrams) {
       await ctx.db.delete(diagram._id);
     }
+    const runs = await ctx.db
+      .query("simulationRuns")
+      .withIndex("by_project", (q) => q.eq("projectId", args.id))
+      .collect();
+    for (const run of runs) {
+      await ctx.db.delete(run._id);
+    }
     await ctx.db.delete(args.id);
   },
 });

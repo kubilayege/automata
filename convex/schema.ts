@@ -59,4 +59,21 @@ export default defineSchema({
     edges: v.array(diagramEdgeValidator),
     updatedAt: v.number(),
   }).index("by_project", ["projectId"]),
+
+  // A saved snapshot of one simulation run: the value of each tracked node at
+  // every step. Runs are immutable once written, so storing the per-node value
+  // arrays inline keeps the whole snapshot in a single document.
+  simulationRuns: defineTable({
+    projectId: v.id("projects"),
+    name: v.string(),
+    totalSteps: v.number(),
+    series: v.array(
+      v.object({
+        nodeId: v.string(),
+        label: v.string(),
+        values: v.array(v.number()),
+      }),
+    ),
+    createdAt: v.number(),
+  }).index("by_project", ["projectId"]),
 });

@@ -63,6 +63,30 @@ export type SimulationResult = {
   totalSteps: number;
 };
 
+// The value of a single tracked node at every simulation step.
+export type TrackedSeries = {
+  nodeId: string;
+  label: string;
+  values: number[];
+};
+
+// A saved snapshot of one simulation run, for later viewing.
+export type SimulationRun = {
+  id: string;
+  name: string;
+  createdAt: number;
+  totalSteps: number;
+  series: TrackedSeries[];
+};
+
+// What the editor hands to a persistence layer when saving a run; the id and
+// timestamp are assigned by the backend (Convex or localStorage).
+export type SimulationRunInput = {
+  name: string;
+  totalSteps: number;
+  series: TrackedSeries[];
+};
+
 export type NodeTypeMeta = {
   type: NodeType;
   label: string;

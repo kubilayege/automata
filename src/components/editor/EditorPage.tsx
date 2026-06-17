@@ -6,9 +6,10 @@ import { api } from "../../../convex/_generated/api";
 import { isConvexConfigured } from "@/components/providers/ConvexClientProvider";
 import { useConvexForProject, isLocalProjectId } from "@/lib/project-id";
 import { DiagramEditor } from "@/components/editor/DiagramEditor";
-import type { Diagram } from "@/lib/types";
+import type { Diagram, SimulationRun } from "@/lib/types";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { createDefaultDiagram } from "@/lib/simulation/engine";
+import { useLocalSimulationRuns } from "@/lib/simulation-runs";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
@@ -28,6 +29,11 @@ function ConvexEditor({ projectId }: { projectId: string }) {
     projectId: projectId as Id<"projects">,
   });
   const saveDiagram = useMutation(api.diagrams.save);
+  const runs = useQuery(api.simulationRuns.listByProject, {
+    projectId: projectId as Id<"projects">,
+  });
+  const saveRun = useMutation(api.simulationRuns.save);
+  const removeRun = useMutation(api.simulationRuns.remove);
 
   if (project === undefined || diagram === undefined) {
     return <LoadingState />;
@@ -36,6 +42,14 @@ function ConvexEditor({ projectId }: { projectId: string }) {
   if (!project || !diagram) {
     return <NotFoundState />;
   }
+
+  const savedRuns: SimulationRun[] = (runs ?? []).map((r) => ({
+    id: r._id,
+    name: r.name,
+    createdAt: r.createdAt ?? r._creationTime,
+    totalSteps: r.totalSteps,
+    series: r.series,
+  }));
 
   return (
     <DiagramEditor
@@ -49,6 +63,18 @@ function ConvexEditor({ projectId }: { projectId: string }) {
           edges: d.edges,
         });
       }}
+      savedRuns={savedRuns}
+      onSaveRun={async (run) => {
+        await saveRun({
+          projectId: projectId as Id<"projects">,
+          name: run.name,
+          totalSteps: run.totalSteps,
+          series: run.series,
+        });
+      }}
+      onDeleteRun={async (id) => {
+        await removeRun({ id: id as Id<"simulationRuns"> });
+      }}
     />
   );
 }
@@ -57,6 +83,7 @@ function LocalEditor({ projectId }: { projectId: string }) {
   const [project, setProject] = useState<LocalProject | null>(null);
   const [loaded, setLoaded] = useState(false);
   const convexActive = isConvexConfigured();
+  const { runs, saveRun, deleteRun } = useLocalSimulationRuns(projectId);
 
   useEffect(() => {
     try {
@@ -118,6 +145,9 @@ function LocalEditor({ projectId }: { projectId: string }) {
           localStorage.setItem(LOCAL_KEY, JSON.stringify(projects));
           setProject(updated);
         }}
+        savedRuns={runs}
+        onSaveRun={saveRun}
+        onDeleteRun={deleteRun}
       />
     </>
   );
