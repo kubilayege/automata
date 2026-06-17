@@ -4,7 +4,7 @@ import type { SimulationResult } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Play, Pause, RotateCcw, StepForward } from "lucide-react";
+import { Play, Pause, RotateCcw, StepForward, LineChart } from "lucide-react";
 import { ValueChart } from "./ValueChart";
 
 type SimulationPanelProps = {
@@ -18,6 +18,9 @@ type SimulationPanelProps = {
   onStep: () => void;
   onSetTotalSteps: (steps: number) => void;
   poolLabels: Record<string, string>;
+  chartsOpen: boolean;
+  onToggleCharts: () => void;
+  trackedCount: number;
 };
 
 export function SimulationPanel({
@@ -31,6 +34,9 @@ export function SimulationPanel({
   onStep,
   onSetTotalSteps,
   poolLabels,
+  chartsOpen,
+  onToggleCharts,
+  trackedCount,
 }: SimulationPanelProps) {
   const currentValues = result?.steps[currentStep - 1]?.poolValues;
 
@@ -59,8 +65,28 @@ export function SimulationPanel({
           <Button variant="ghost" size="icon" onClick={onReset}>
             <RotateCcw className="h-4 w-4" />
           </Button>
+          <Button
+            variant={chartsOpen ? "default" : "secondary"}
+            size="icon"
+            onClick={onToggleCharts}
+            title="Toggle simulation charts"
+          >
+            <LineChart className="h-4 w-4" />
+          </Button>
           <span className="ml-auto font-mono text-sm text-zinc-400 tabular-nums">
             {currentStep} / {totalSteps}
+          </span>
+        </div>
+
+        <div className="mb-3 flex items-center justify-between text-xs">
+          <button
+            onClick={onToggleCharts}
+            className="text-zinc-400 transition-colors hover:text-white"
+          >
+            {chartsOpen ? "Hide charts" : "Show charts"}
+          </button>
+          <span className="text-zinc-500">
+            {trackedCount} tracked node{trackedCount === 1 ? "" : "s"}
           </span>
         </div>
 

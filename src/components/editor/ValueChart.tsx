@@ -9,7 +9,7 @@ type ValueChartProps = {
   poolLabels: Record<string, string>;
 };
 
-const SERIES_COLORS = [
+export const SERIES_COLORS = [
   "#6366f1",
   "#10b981",
   "#f59e0b",

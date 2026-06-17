@@ -20,7 +20,15 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 
-import type { Diagram, DiagramEdge, DiagramNode, NodeType, SimulationResult } from "@/lib/types";
+import type {
+  Diagram,
+  DiagramEdge,
+  DiagramNode,
+  NodeType,
+  SimulationResult,
+  SimulationRun,
+  SimulationRunInput,
+} from "@/lib/types";
 import { runSimulation } from "@/lib/simulation/engine";
 import { computeAlignment, type NodeBox } from "@/lib/alignment";
 import { economyNodeTypes } from "./EconomyNode";
@@ -28,6 +36,7 @@ import { economyEdgeTypes } from "./FlowEdge";
 import { NodePalette } from "./NodePalette";
 import { PropertiesPanel } from "./PropertiesPanel";
 import { SimulationPanel } from "./SimulationPanel";
+import { SimulationCharts } from "./SimulationCharts";
 import { ShareMenu } from "./ShareMenu";
 import { Button } from "@/components/ui/button";
 import { Save, ArrowLeft } from "lucide-react";
@@ -40,6 +49,11 @@ type DiagramEditorProps = {
   onSave: (diagram: Diagram) => Promise<void>;
   /** Optional banner/controls rendered at the left of the toolbar. */
   backHref?: string;
+  /** Saved simulation runs for this project, newest first. */
+  savedRuns?: SimulationRun[];
+  /** Persist the current run for later viewing. Omit to hide the Save button. */
+  onSaveRun?: (run: SimulationRunInput) => Promise<void>;
+  onDeleteRun?: (id: string) => Promise<void>;
 };
 
 // Default node footprint when React Flow hasn't measured a node yet.
@@ -195,6 +209,9 @@ function EditorCanvas({
   initialDiagram,
   onSave,
   backHref = "/",
+  savedRuns = [],
+  onSaveRun,
+  onDeleteRun,
 }: DiagramEditorProps) {
   const { screenToFlowPosition, fitView } = useReactFlow();
   const isDraggingRef = useRef(false);
@@ -216,6 +233,12 @@ function EditorCanvas({
   const [totalSteps, setTotalSteps] = useState(100);
   const [isRunning, setIsRunning] = useState(false);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  // Charts dock + node tracking. Pools/traders are tracked by default; the set
+  // below records the ones the user has explicitly turned off, so newly added
+  // pools start tracked and deletions need no cleanup.
+  const [chartsOpen, setChartsOpen] = useState(false);
+  const [untrackedIds, setUntrackedIds] = useState<Set<string>>(new Set());
 
   const liveValues = simResult?.steps[currentStep - 1]?.poolValues;
 
@@ -314,6 +337,29 @@ function EditorCanvas({
     }
     return labels;
   }, [diagramNodes]);
+
+  // Pools and traders are the nodes whose values can be charted/tracked.
+  const trackableNodes = useMemo(
+    () =>
+      diagramNodes
+        .filter((n) => n.type === "pool" || n.type === "trader")
+        .map((n) => ({ id: n.id, label: n.label })),
+    [diagramNodes],
+  );
+
+  const trackedIds = useMemo(
+    () => trackableNodes.filter((n) => !untrackedIds.has(n.id)).map((n) => n.id),
+    [trackableNodes, untrackedIds],
+  );
+
+  const handleToggleTracked = useCallback((id: string) => {
+    setUntrackedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
 
   const addNodeAt = useCallback(
     (type: NodeType, position: { x: number; y: number }) => {
@@ -568,6 +614,7 @@ function EditorCanvas({
   const handlePlay = useCallback(() => {
     const result = simResult ?? runFullSimulation();
     if (!simResult) setSimResult(result);
+    setChartsOpen(true);
     setIsRunning(true);
     setCurrentStep((s) => (s >= totalSteps ? 1 : s || 1));
 
@@ -607,6 +654,16 @@ function EditorCanvas({
     if (!simResult) setSimResult(result);
     setCurrentStep((s) => Math.min(s + 1, totalSteps));
   }, [simResult, runFullSimulation, totalSteps]);
+
+  // Scrubbing the chart timeline pauses playback and jumps to that step.
+  const handleScrub = useCallback(
+    (step: number) => {
+      setIsRunning(false);
+      if (intervalRef.current) clearInterval(intervalRef.current);
+      setCurrentStep(Math.max(0, Math.min(step, totalSteps)));
+    },
+    [totalSteps],
+  );
 
   const onDragOver = useCallback((e: React.DragEvent) => {
     e.preventDefault();
@@ -682,6 +739,7 @@ function EditorCanvas({
         </aside>
 
         <main className="relative flex min-w-0 flex-1 flex-col">
+          <div className="relative min-h-0 flex-1">
           <ReactFlow
             nodes={nodes}
             edges={edges}
@@ -758,7 +816,25 @@ function EditorCanvas({
               Drag from sidebar · Connect handles · ⌫ delete · ⌘D duplicate · Middle-click to pan
             </Panel>
           </ReactFlow>
-          <AlignmentGuides guidesX={guides.x} guidesY={guides.y} />
+            <AlignmentGuides guidesX={guides.x} guidesY={guides.y} />
+          </div>
+
+          {chartsOpen && (
+            <SimulationCharts
+              result={simResult}
+              currentStep={currentStep}
+              totalSteps={totalSteps}
+              trackableNodes={trackableNodes}
+              trackedIds={trackedIds}
+              onToggleTracked={handleToggleTracked}
+              onScrub={handleScrub}
+              onClear={handleReset}
+              onClose={() => setChartsOpen(false)}
+              savedRuns={savedRuns}
+              onSaveRun={onSaveRun}
+              onDeleteRun={onDeleteRun}
+            />
+          )}
         </main>
 
         <aside className="flex w-72 shrink-0 flex-col border-l border-zinc-800 bg-zinc-900/50 lg:w-80">
@@ -786,6 +862,9 @@ function EditorCanvas({
               onStep={handleStep}
               onSetTotalSteps={setTotalSteps}
               poolLabels={poolLabels}
+              chartsOpen={chartsOpen}
+              onToggleCharts={() => setChartsOpen((o) => !o)}
+              trackedCount={trackedIds.length}
             />
           </div>
         </aside>

@@ -10,6 +10,7 @@
 
 import type * as diagrams from "../diagrams.js";
 import type * as projects from "../projects.js";
+import type * as simulationRuns from "../simulationRuns.js";
 
 import type {
   ApiFromModules,
@@ -20,6 +21,7 @@ import type {
 declare const fullApi: ApiFromModules<{
   diagrams: typeof diagrams;
   projects: typeof projects;
+  simulationRuns: typeof simulationRuns;
 }>;
 
 /**
